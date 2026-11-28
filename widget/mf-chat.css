@@ -689,6 +689,43 @@
   color: var(--mfc-muted);
   font-size: 14px;
 }
+
+/* ---------- empty-state greeting (centred, shown until the visitor sends the first message) ---------- */
+.mfc-hero {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 24px 8px;
+  animation: mfc-rise 0.4s var(--mfc-ease) both;
+}
+.mfc-hero .mfc-avatar {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 2px;
+}
+.mfc-hero-title {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  background: linear-gradient(90deg, #4d7cff 0%, #a35cf5 55%, #e05fb0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+.mfc-hero-sub {
+  margin: 0;
+  max-width: 320px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--mfc-muted);
+}
 .mfc-link {
   margin-top: 4px;
   padding: 4px 0;
@@ -1438,6 +1475,13 @@
   .mfc-avatar {
     width: 32px;
     height: 32px;
+  }
+  .mfc-hero .mfc-avatar {
+    width: 56px;
+    height: 56px;
+  }
+  .mfc-hero-title {
+    font-size: 26px;
   }
   .mfc-md,
   .mfc-option {

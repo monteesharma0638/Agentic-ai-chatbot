@@ -377,7 +377,10 @@ export function mountMfChat(root, opts) {
   log.setAttribute('role', 'log');
   log.setAttribute('aria-live', 'polite');
 
-  // The assistant speaks first: a greeting and a few questions to tap.
+  // A centred empty-state greeting (ChatGPT/Gemini style), shown while the chat has no messages and
+  // removed the moment the visitor sends the first one. It is not an assistant message in the conversation.
+  const hero = el('div', 'mfc-hero');
+  // (Legacy) the assistant message that used to speak first; kept for the onboarding helpers below.
   const welcome = el('div', 'mfc-msg mfc-assistant mfc-welcome');
   let welcomeAfterQuestions = false;
 
@@ -489,6 +492,25 @@ export function mountMfChat(root, opts) {
     time.textContent = `${clock(at)} ${delivered ? '✓✓' : '✓'}`;
   };
 
+  /** Fills the empty-state greeting: the assistant's picture, a gradient hello and a short prompt. */
+  function renderHero() {
+    const name = features.assistantName;
+    hero.replaceChildren(
+      avatar(),
+      el('h2', 'mfc-hero-title', `Hello${o.userName ? `, ${o.userName}` : ''}`),
+      el(
+        'p',
+        'mfc-hero-sub',
+        name ? `How can ${name} help you today?` : 'How can I help you with mutual funds today?',
+      ),
+    );
+  }
+  function showHero() {
+    renderHero();
+    log.append(hero);
+    scrollToEnd();
+  }
+
   function renderWelcome() {
     const { body, content, time } = messageRow('assistant', welcome);
     const name = features.assistantName;
@@ -529,11 +551,9 @@ export function mountMfChat(root, opts) {
     body.append(chips);
   }
 
-  /** Re-renders the greeting (e.g. after the settings load or the page context changes) while it is still showing. */
+  /** Re-renders the empty-state greeting (e.g. once settings load and the assistant's name is known). */
   function refreshWelcome() {
-    if (!welcome.isConnected) return;
-    welcome.replaceChildren();
-    renderWelcome();
+    if (hero.isConnected) renderHero();
   }
 
   function showWelcome() {
@@ -564,6 +584,7 @@ export function mountMfChat(root, opts) {
   }
 
   function addMessage(role, text = '', at, files) {
+    hero.remove();
     welcome.remove();
     root.classList.add('mfc-has-messages');
     const row = messageRow(role);
@@ -1381,10 +1402,12 @@ export function mountMfChat(root, opts) {
     }
   }
 
-  /** First thing in an empty chat: the quick questions if they were never offered, otherwise the greeting. */
+  /**
+   * An empty chat shows a centred greeting (like ChatGPT/Gemini) but no assistant message: the
+   * visitor still opens the conversation themselves. (The welcome/onboarding helpers are unused.)
+   */
   function greet() {
-    if (needsQuestions()) startQuestions();
-    else showWelcome();
+    showHero();
   }
 
   function reset() {
