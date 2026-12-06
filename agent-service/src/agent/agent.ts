@@ -12,6 +12,7 @@ import type { AppConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import type { McpHub, ToolCallResult } from '../mcp/hub.js';
 import type { PortfolioProvider } from '../portfolio/providers.js';
+import type { ProfileProvider } from '../profile/providers.js';
 import { conversationKey, type ConversationStore } from '../store/conversations.js';
 import type { UsageService } from '../usage/usage.js';
 import { compactHistory, mergeTextParts } from './history.js';
@@ -107,6 +108,7 @@ export class MfAgent {
       config: AppConfig;
       log: Logger;
       portfolio?: PortfolioProvider | null;
+      profile?: ProfileProvider | null;
       usage?: UsageService | null;
     },
   ) {}
@@ -252,6 +254,7 @@ export class MfAgent {
         hub,
         user: req.user,
         portfolio: this.deps.portfolio ?? null,
+        profile: this.deps.profile ?? null,
         signal,
         timeoutMs: config.TOOL_TIMEOUT_MS,
       };
@@ -268,6 +271,7 @@ export class MfAgent {
         assistantName: config.ASSISTANT_NAME,
         user: req.user,
         hasPortfolio: localTools.some((t) => t.declaration.name === 'get_my_portfolio'),
+        hasProfile: localTools.some((t) => t.declaration.name === 'get_my_profile'),
         page: req.context ?? undefined,
         profile: req.profile ?? undefined,
         hasAttachments: Boolean(req.attachments?.length),

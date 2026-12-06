@@ -99,12 +99,17 @@ const EnvSchema = z.object({
    */
   PLAYGROUND_USER_TOKEN: z.string().optional(),
 
-  /** none | demo | roborupee — source of the signed-in user's holdings for "my portfolio" questions. */
+  /**
+   * none | demo | roborupee — source of the signed-in user's own data: holdings for "my portfolio" questions
+   * (get_my_portfolio) and personal details (get_my_profile). Both come from the same Robo Rupee backend and JWT.
+   */
   PORTFOLIO_SOURCE: z.enum(['none', 'demo', 'roborupee']).default('none'),
-  /** Base URL of the Robo Rupee admin API that serves holdings, e.g. https://admin.roborupee.com */
+  /** Base URL of the Robo Rupee admin API that serves holdings and profile, e.g. https://admin.roborupee.com */
   ROBORUPEE_API_URL: z.string().url().optional(),
   /** Path of the holdings endpoint on that API. */
   ROBORUPEE_HOLDINGS_PATH: z.string().default('/api/holdings/get'),
+  /** Path of the profile endpoint on that API. */
+  ROBORUPEE_PROFILE_PATH: z.string().default('/api/profile/get'),
   /**
    * Fallback bearer token for the holdings API, used only when the user's own token isn't forwarded
    * (single-tenant testing). In production each user's own JWT is forwarded instead — leave this unset.

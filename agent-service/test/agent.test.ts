@@ -13,6 +13,7 @@ import { loadConfig } from '../src/config.js';
 import { createApp } from '../src/http/app.js';
 import { McpHub } from '../src/mcp/hub.js';
 import { aggregateHoldings, DemoPortfolioProvider, RoboRupeePortfolioProvider } from '../src/portfolio/providers.js';
+import { DemoProfileProvider, RoboRupeeProfileProvider, unwrapProfile } from '../src/profile/providers.js';
 import { conversationKey, createConversationStore, MemoryStore } from '../src/store/conversations.js';
 import { MemoryUsageService } from '../src/usage/usage.js';
 
@@ -268,6 +269,34 @@ describe('agent loop (fake Gemini + real MCP server)', () => {
       }),
     );
     expect(declaredTools(guestModel.calls[0])).not.toContain('get_my_portfolio');
+  }, 30_000);
+
+  it("loads the signed-in user's profile from the provider, never for guests", async () => {
+    const profile = new DemoProfileProvider();
+    const model = new FakeModel([
+      (p) => {
+        expect(declaredTools(p)).toContain('get_my_profile');
+        return [{ functionCall: { name: 'get_my_profile', args: {} } }];
+      },
+      (p) => {
+        const response = functionResponse(p).response as { result: { profile: Record<string, unknown> } };
+        expect(response.result.profile.name).toBe('Asha Verma');
+        expect(response.result.profile).toHaveProperty('pan'); // full passthrough: every field reaches the model
+        return [{ text: 'Your name on file is Asha.' }];
+      },
+    ]);
+    const agent = new MfAgent({ model, hub, store: new MemoryStore(60_000), config, log, profile });
+    const events = await collect(agent.chat({ message: 'what are my details?', user: user('u9', { name: 'Asha' }) }));
+    expect(events.at(-1)!.type).toBe('done');
+
+    const guestModel = new FakeModel([() => [{ text: 'Please sign in.' }]]);
+    await collect(
+      new MfAgent({ model: guestModel, hub, store: new MemoryStore(60_000), config, log, profile }).chat({
+        message: 'my details?',
+        user: { id: 'guest:xyz', guest: true },
+      }),
+    );
+    expect(declaredTools(guestModel.calls[0])).not.toContain('get_my_profile');
   }, 30_000);
 
   it('falls back to the secondary model when the primary is overloaded', async () => {
@@ -651,6 +680,65 @@ describe('Robo Rupee portfolio provider', () => {
     }) as typeof fetch;
     try {
       expect(await provider.getHoldings('guest:abc', undefined)).toEqual([]);
+      expect(called).toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('Robo Rupee profile provider', () => {
+  const roboCfg = {
+    ROBORUPEE_API_URL: 'https://admin.roborupee.com',
+    ROBORUPEE_PROFILE_PATH: '/api/profile/get',
+    ROBORUPEE_API_TOKEN: undefined,
+    ROBORUPEE_TIMEOUT_MS: 5000,
+  };
+
+  it('unwraps a { success, data } envelope, else returns the body without the success flag', () => {
+    expect(unwrapProfile({ success: true, data: { name: 'A', pan: 'X' } })).toEqual({ name: 'A', pan: 'X' });
+    expect(unwrapProfile({ success: true, profile: { name: 'B' } })).toEqual({ name: 'B' });
+    expect(unwrapProfile({ success: true, name: 'C', email: 'c@x.com' })).toEqual({ name: 'C', email: 'c@x.com' });
+  });
+
+  it('forwards the user token as the bearer and passes the whole profile through', async () => {
+    const seen: { url: string; auth?: string } = { url: '' };
+    const provider = new RoboRupeeProfileProvider(roboCfg, log);
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.url = String(input);
+      seen.auth = new Headers(init?.headers).get('authorization') ?? undefined;
+      return new Response(JSON.stringify({ success: true, data: { name: 'Asha', pan: 'ABCDE1234F', mobile: '99999' } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      const profile = await provider.getProfile('7', 'user-jwt-token');
+      expect(seen.url).toBe('https://admin.roborupee.com/api/profile/get');
+      expect(seen.auth).toBe('Bearer user-jwt-token');
+      expect(profile).toEqual({ name: 'Asha', pan: 'ABCDE1234F', mobile: '99999' });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('turns a 401 from the profile API into a sign-in message, and never calls out for guests', async () => {
+    const provider = new RoboRupeeProfileProvider(roboCfg, log);
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('nope', { status: 401 })) as typeof fetch;
+    try {
+      await expect(provider.getProfile('7', 'expired')).rejects.toThrow(/sign in/i);
+    } finally {
+      globalThis.fetch = original;
+    }
+    let called = false;
+    globalThis.fetch = (async () => {
+      called = true;
+      return new Response('{}');
+    }) as typeof fetch;
+    try {
+      expect(await provider.getProfile('guest:abc', undefined)).toBeNull();
       expect(called).toBe(false);
     } finally {
       globalThis.fetch = original;

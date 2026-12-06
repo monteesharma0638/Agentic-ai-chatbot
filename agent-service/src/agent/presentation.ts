@@ -17,6 +17,7 @@ const LABELS: Record<string, string> = {
   rank_funds_in_category: 'Finding the top performers',
   analyze_portfolio: 'Going through your investments',
   get_my_portfolio: 'Going through your investments',
+  get_my_profile: 'Looking up your details',
 };
 
 export function toolLabel(name: string): string {

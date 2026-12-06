@@ -56,11 +56,12 @@ export function buildSystemInstruction(opts: {
   assistantName: string;
   user: ChatUser;
   hasPortfolio: boolean;
+  hasProfile?: boolean;
   page?: PageContext;
   profile?: InvestorProfile;
   hasAttachments?: boolean;
 }): string {
-  const { appName, assistantName, user, hasPortfolio, page, profile, hasAttachments } = opts;
+  const { appName, assistantName, user, hasPortfolio, hasProfile, page, profile, hasAttachments } = opts;
   const attachments = hasAttachments
     ? `
 
@@ -93,6 +94,15 @@ The user attached one or more files to this message (for example a screenshot, a
         'overlap, allocation) and options to consider, but never tell them to buy, sell or switch a specific fund.'
       : "- The user's holdings are not available here. If they ask about them, say you cannot see their portfolio in this chat.",
   );
+  if (hasProfile) {
+    context.push(
+      '- You CAN look up the signed-in user\'s own personal details (name, contact, date of birth, city, KYC status, ' +
+        'risk profile and the like). Call get_my_profile when they ask about their own information ("what\'s my PAN / ' +
+        'email / risk profile", "what details do you have on me"), or when it genuinely helps to answer — then use what ' +
+        'you need and no more. Keep their details private: share a detail back only when they ask for it or it is needed ' +
+        'for the answer, never volunteer sensitive ones (PAN, bank, contact) unprompted, and never put them in a chart.',
+    );
+  }
   if (page?.scheme_code) {
     context.push(
       `- The user is currently viewing the fund with scheme code ${page.scheme_code}${page.scheme_name ? ` (${safe(page.scheme_name)})` : ''}. "This fund" refers to it.`,

@@ -1,12 +1,14 @@
 import type { FunctionDeclaration } from '@google/genai';
 import type { McpHub, ToolCallResult } from '../mcp/hub.js';
 import type { PortfolioProvider } from '../portfolio/providers.js';
+import type { ProfileProvider } from '../profile/providers.js';
 import type { ChatUser } from './types.js';
 
 export interface LocalToolContext {
   hub: McpHub;
   user: ChatUser;
   portfolio: PortfolioProvider | null;
+  profile: ProfileProvider | null;
   signal?: AbortSignal;
   timeoutMs: number;
 }
@@ -54,6 +56,24 @@ export const LOCAL_TOOLS: LocalTool[] = [
         },
         { signal: ctx.signal, timeoutMs: ctx.timeoutMs },
       );
+    },
+  },
+  {
+    declaration: {
+      name: 'get_my_profile',
+      description:
+        "Get the signed-in user's own personal details from the app — such as their name, contact details, date of " +
+        'birth, city, KYC status and risk profile. Call this only when the user asks about their own information, or ' +
+        "when answering clearly needs it (e.g. to greet them by name or tailor a plan to their details). Don't call it " +
+        'for general mutual-fund questions.',
+    },
+    enabled: (ctx) => ctx.profile !== null && !ctx.user.guest,
+    async execute(_args, ctx) {
+      const profile = await ctx.profile!.getProfile(ctx.user.id, ctx.user.token, ctx.signal);
+      if (!profile || Object.keys(profile).length === 0) {
+        return { ok: true, data: { profile: null, note: 'No profile details are on file for this user.' }, text: '' };
+      }
+      return { ok: true, data: { profile }, text: '' };
     },
   },
 ];
