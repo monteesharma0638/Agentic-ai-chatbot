@@ -128,12 +128,35 @@ function el(tag, className, text) {
   return node;
 }
 
+/** Links stay clickable only to the platform's own pages (the investor-profile CTA); all others are dropped. */
+const CTA_LINK_HOSTS = new Set(['roborupee.com', 'www.roborupee.com']);
+
 /**
  * Renders markdown into a bubble; a closing italic-only paragraph (the risk line) is shown as a quiet note.
- * Answers never send people to other websites: links and images are dropped (their text is kept).
+ * Links are dropped (their text kept) unless they point to the platform's own pages — those become a clear
+ * call-to-action button. Images are always dropped. So answers never send people to outside websites.
  */
 function renderInto(target, text) {
-  target.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true }), { FORBID_TAGS: ['a', 'img'] });
+  target.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true }), {
+    FORBID_TAGS: ['img'],
+    ADD_ATTR: ['target', 'rel'],
+  });
+  for (const a of [...target.querySelectorAll('a')]) {
+    let host = null;
+    try {
+      const url = new URL(a.getAttribute('href') || '', 'https://invalid.invalid/');
+      if (url.protocol === 'https:') host = url.hostname.toLowerCase();
+    } catch {
+      /* unparseable href */
+    }
+    if (host && CTA_LINK_HOSTS.has(host)) {
+      a.className = 'mfc-cta';
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    } else {
+      a.replaceWith(...a.childNodes); // keep the words, drop the link
+    }
+  }
   const last = target.lastElementChild;
   if (last?.tagName === 'P' && last.childNodes.length === 1 && last.firstChild.nodeName === 'EM') {
     last.classList.add('mfc-note');

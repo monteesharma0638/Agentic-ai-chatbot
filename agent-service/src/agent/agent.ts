@@ -269,6 +269,7 @@ export class MfAgent {
       const systemInstruction = buildSystemInstruction({
         appName: config.APP_NAME,
         assistantName: config.ASSISTANT_NAME,
+        investorProfileUrl: config.INVESTOR_PROFILE_URL,
         user: req.user,
         hasPortfolio: localTools.some((t) => t.declaration.name === 'get_my_portfolio'),
         hasProfile: localTools.some((t) => t.declaration.name === 'get_my_profile'),
@@ -328,8 +329,9 @@ export class MfAgent {
           if (!reply.trim()) {
             const text =
               finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT'
-                ? "I can't help with that request. Please ask something about mutual funds or investing."
-                : "Sorry, I couldn't put together an answer just now. Could you rephrase or try again?";
+                ? "I can only help with mutual funds and investing — ask me anything about those and I'll take it from there."
+                : 'I want to make sure you get something useful. Tell me a bit more about your goal, or get guidance built around ' +
+                  `your own goals and risk here:\n\n[Build my investor profile](${config.INVESTOR_PROFILE_URL})`;
             reply = text;
             yield { type: 'delta', text };
           }

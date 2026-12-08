@@ -675,6 +675,41 @@
 .mfc-note em {
   font-style: normal;
 }
+/* The one allowed call-to-action — build your investor profile — shown as a clear button, not a bare link. */
+.mfc-md a.mfc-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 11px 20px;
+  border-radius: 999px;
+  background: var(--mfc-send);
+  color: var(--mfc-send-ink);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.2;
+  text-decoration: none;
+  border: 1px solid var(--mfc-border-strong);
+  box-shadow: var(--mfc-bubble-shadow);
+  transition:
+    transform 0.15s var(--mfc-ease),
+    filter 0.15s var(--mfc-ease);
+}
+.mfc-md a.mfc-cta::after {
+  content: '→';
+  font-weight: 700;
+}
+.mfc-md a.mfc-cta:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.mfc-md a.mfc-cta:active {
+  transform: translateY(0);
+}
+.mfc-md a.mfc-cta:focus-visible {
+  outline: 2px solid var(--mfc-accent);
+  outline-offset: 2px;
+}
 
 /* ---------- welcome, first questions ---------- */
 .mfc-welcome {

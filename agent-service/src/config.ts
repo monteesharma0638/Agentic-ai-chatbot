@@ -87,6 +87,13 @@ const EnvSchema = z.object({
 
   APP_NAME: z.string().default('MF Invest'),
   ASSISTANT_NAME: z.string().default('Fundy'),
+  /**
+   * The one on-platform page the assistant may link to: where the user builds a plan tailored to their
+   * goals and risk. It is the conversion CTA and the compliant path to personalised recommendations.
+   * Must stay on the platform's own domain — the widget only renders links to that host as a clickable button
+   * (CTA_LINK_HOSTS in widget/mf-chat.js); change both together if the domain ever changes.
+   */
+  INVESTOR_PROFILE_URL: z.string().url().default('https://roborupee.com/investor-profile'),
   ENABLE_PLAYGROUND: bool,
   /** Protects /playground and /dev/token with a browser login (any username). Required in production. */
   PLAYGROUND_PASSWORD: z.string().optional(),
