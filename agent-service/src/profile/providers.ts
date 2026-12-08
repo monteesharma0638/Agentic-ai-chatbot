@@ -68,7 +68,12 @@ export class RoboRupeeProfileProvider implements ProfileProvider {
 
     let res: Response;
     try {
-      res = await fetch(url, { headers: { Authorization: `Bearer ${bearer}`, Accept: 'application/json' }, signal: abort });
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${bearer}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: abort,
+      });
     } catch (err) {
       if (signal?.aborted) throw err;
       this.log.warn({ err: (err as Error).message, user: userId }, 'profile API request failed');
