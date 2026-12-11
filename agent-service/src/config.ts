@@ -85,7 +85,7 @@ const EnvSchema = z.object({
    */
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(20).default(6),
 
-  APP_NAME: z.string().default('MF Invest'),
+  APP_NAME: z.string().default('Robo Rupee'),
   ASSISTANT_NAME: z.string().default('Fundy'),
   /**
    * The one on-platform page the assistant may link to: where the user builds a plan tailored to their

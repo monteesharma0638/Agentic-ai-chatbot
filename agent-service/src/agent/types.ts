@@ -34,16 +34,40 @@ export const InvestorProfileSchema = z.object({
   risk: answer(['conservative', 'moderate', 'aggressive']),
 });
 
+/** First-bytes signature each mime type must start with, so malformed uploads are caught before the model call. */
+const MAGIC_BYTES: Record<string, (head: Buffer) => boolean> = {
+  'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  'application/pdf': (b) => b.subarray(0, 5).toString('latin1') === '%PDF-',
+};
+
 /**
  * A file the user attached to one message (a screenshot, photo or PDF). Sent to the model for that
  * turn only and never stored: the agent strips these parts before persisting the conversation.
  * `data` is base64 with no `data:` prefix; its size is bounded by the chat route's body limit.
+ * The content is validated (base64 shape + magic bytes matching the declared mime type) so a malformed
+ * upload is dropped by ChatBodySchema's `.catch` rather than reaching the model and failing with a 502.
  */
-export const AttachmentSchema = z.object({
-  mime_type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
-  data: z.string().min(1).max(6_000_000),
-  name: z.string().max(200).optional(),
-});
+export const AttachmentSchema = z
+  .object({
+    mime_type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+    data: z.string().min(1).max(6_000_000),
+    name: z.string().max(200).optional(),
+  })
+  .refine(
+    (a) => {
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(a.data) || a.data.length % 4 !== 0) return false;
+      let head: Buffer;
+      try {
+        head = Buffer.from(a.data.slice(0, 24), 'base64'); // 24 base64 chars → 18 bytes, enough for every signature
+      } catch {
+        return false;
+      }
+      return head.length >= 8 && (MAGIC_BYTES[a.mime_type]?.(head) ?? false);
+    },
+    { message: 'attachment data must be valid base64 matching its mime_type' },
+  );
 export type Attachment = z.infer<typeof AttachmentSchema>;
 
 /** Body the widget POSTs. Identity never comes from the body — it comes from the verified token. */

@@ -109,6 +109,7 @@ function riskOf(a) {
 const ERRORS = {
   401: 'Your session has timed out. Refresh the page to keep chatting.',
   403: 'The assistant is not available for your account.',
+  413: 'That message or file is too large to send. Try a shorter message or a smaller file.',
   429: "That's a lot of questions at once. Wait a few seconds, then tap Try again.",
   network: "Couldn't connect. Check your internet connection, then tap Try again.",
   generic: "The answer didn't come through this time. Tap Try again.",

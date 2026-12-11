@@ -7,7 +7,7 @@ import { MfAgent, type ModelClient } from '../src/agent/agent.js';
 import { compactHistory } from '../src/agent/history.js';
 import { chartsFromToolResult } from '../src/agent/presentation.js';
 import { sanitizeSchema } from '../src/agent/schema.js';
-import type { AgentEvent, Chart, ChatUser } from '../src/agent/types.js';
+import { AttachmentSchema, ChatBodySchema, type AgentEvent, type Chart, type ChatUser } from '../src/agent/types.js';
 import { decodeUserToken, signUserToken, verifyUserToken } from '../src/auth/userToken.js';
 import { loadConfig } from '../src/config.js';
 import { createApp } from '../src/http/app.js';
@@ -108,6 +108,22 @@ describe('schema sanitizer', () => {
       },
       required: ['code'],
     });
+  });
+});
+
+describe('attachment validation', () => {
+  const b64 = (bytes: number[]) => Buffer.from(bytes).toString('base64');
+  const png = b64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+  it('accepts a well-formed file and rejects malformed base64 / wrong content', () => {
+    expect(AttachmentSchema.safeParse({ mime_type: 'image/png', data: png }).success).toBe(true);
+    expect(AttachmentSchema.safeParse({ mime_type: 'image/png', data: 'not-base64!!' }).success).toBe(false); // bad chars
+    expect(AttachmentSchema.safeParse({ mime_type: 'image/png', data: b64([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) }).success).toBe(false); // valid base64, not a PNG
+  });
+
+  it('drops a bad attachment instead of failing the whole message (prevents the 502)', () => {
+    expect(ChatBodySchema.parse({ message: 'read this', attachments: [{ mime_type: 'image/png', data: 'not-base64!!' }] }).attachments).toBeUndefined();
+    expect(ChatBodySchema.parse({ message: 'read this', attachments: [{ mime_type: 'image/png', data: png }] }).attachments).toHaveLength(1);
   });
 });
 
@@ -850,7 +866,7 @@ describe('HTTP API', () => {
     const res = await fetch(`${base}/api/widget/config`, { headers: { Origin: ORIGIN } });
     expect(res.status).toBe(200);
     expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
-    expect(await res.json()).toEqual({ assistant_name: 'Fundy', app_name: 'MF Invest', portfolio: false });
+    expect(await res.json()).toEqual({ assistant_name: 'Fundy', app_name: 'Robo Rupee', portfolio: false });
   });
 
   it('serves the embeddable widget script', async () => {
