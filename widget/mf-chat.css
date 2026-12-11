@@ -675,12 +675,15 @@
 .mfc-note em {
   font-style: normal;
 }
-/* The one allowed call-to-action — build your investor profile — shown as a clear button, not a bare link. */
+/* The one allowed call-to-action — build your investor profile — shown as a clear button on its own line,
+ * never inline inside the text (fit-content keeps it sized to its label while breaking onto a new row). */
 .mfc-md a.mfc-cta {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
-  margin: 6px 0 4px;
+  margin: 14px 0 2px;
   padding: 11px 20px;
   border-radius: 999px;
   background: var(--mfc-send);
