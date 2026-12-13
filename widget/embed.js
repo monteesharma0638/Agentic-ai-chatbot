@@ -65,16 +65,25 @@ function visitorId() {
  * greet the user by name; the server verifies the token itself.
  */
 function tokenClaims(token) {
+  // A display name from a `name` / `full_name` / `first_name` / `fname` claim, top-level or nested.
+  const pickName = (o) => {
+    if (!o || typeof o !== 'object') return '';
+    for (const k of ['name', 'full_name', 'first_name', 'fname']) {
+      if (typeof o[k] === 'string' && o[k].trim()) return o[k].trim();
+    }
+    return '';
+  };
   try {
     // A JWT is header.payload.signature — the claims are the middle (second) segment.
     const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
     const claims = JSON.parse(new TextDecoder().decode(bytes));
     // User id is `sub`, or the host app's `user_id` (an object's .user_id, or a scalar).
-    const nested = claims.user_id && typeof claims.user_id === 'object' ? claims.user_id.user_id : claims.user_id;
+    const userIdObj = claims.user_id && typeof claims.user_id === 'object' ? claims.user_id : null;
+    const nested = userIdObj ? userIdObj.user_id : claims.user_id;
     const uid = claims.sub ?? nested ?? 'user';
-    const name = claims.name;
-    const first = typeof name === 'string' ? name.trim().split(/\s+/)[0] : '';
+    const name = pickName(claims) || pickName(userIdObj);
+    const first = name ? name.split(/\s+/)[0] : '';
     return { uid: String(uid), name: first ? first[0].toUpperCase() + first.slice(1) : '' };
   } catch {
     return { uid: 'user', name: '' };

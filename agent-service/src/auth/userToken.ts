@@ -14,6 +14,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * so one login serves both chat identity and the host's read APIs (e.g. holdings):
  *   payload = { "user_id": { "user_id": <id>, "user_type": "advisor"|"customer" }, "iss": "…", "iat", "exp" }
  * The user id is read from `sub` when present, otherwise from `user_id` (an object's `.user_id`, or a scalar).
+ * An optional display name (`name` / `full_name` / `first_name`) is read from the top level OR from the nested
+ * `user_id` object, so the host app can add it in whichever place is convenient (used to greet the user by name).
  */
 export interface UserClaims {
   /** User id. Carried in the JWT `sub` claim, or the host app's `user_id`. */
@@ -24,6 +26,24 @@ export interface UserClaims {
   userType?: string;
   /** Expiry, Unix seconds. */
   exp: number;
+}
+
+/**
+ * Reads a display name from either token shape: a `name` / `full_name` / `first_name` / `fname` claim, taken
+ * from the top level or from the nested `user_id` object — so the host app can add it in whichever place is
+ * natural. The widget greets by the first word; the server passes it to the prompt.
+ */
+function readName(claims: Record<string, unknown>): string | undefined {
+  const pick = (o: unknown): string | undefined => {
+    if (!o || typeof o !== 'object') return undefined;
+    const r = o as Record<string, unknown>;
+    for (const k of ['name', 'full_name', 'first_name', 'fname']) {
+      const v = r[k];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return undefined;
+  };
+  return pick(claims) ?? pick(claims.user_id);
 }
 
 /** Reads the user id (and optional user type) from either token shape. */
@@ -81,13 +101,14 @@ function buildClaims(payloadSegment: string, nowSeconds: number): VerifyResult {
   if (claims.exp < nowSeconds) return { ok: false, reason: 'expired' };
   if (typeof claims.nbf === 'number' && claims.nbf > nowSeconds) return { ok: false, reason: 'expired' };
 
+  const name = readName(claims as Record<string, unknown>);
   return {
     ok: true,
     claims: {
       uid,
       exp: claims.exp,
       ...(userType && { userType: userType.slice(0, 40) }),
-      ...(typeof claims.name === 'string' && claims.name && { name: claims.name.slice(0, 60) }),
+      ...(name && { name: name.slice(0, 60) }),
       ...(typeof claims.risk === 'string' && claims.risk && { risk: claims.risk.slice(0, 40) }),
     },
   };

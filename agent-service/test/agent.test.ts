@@ -606,13 +606,14 @@ describe('user tokens (JWT, HS256)', () => {
   it("accepts the host app's nested user_id token shape and keeps the user type", () => {
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const payload = Buffer.from(
-      JSON.stringify({ user_id: { user_id: 7, user_type: 'advisor' }, iss: 'roborupee.com', exp: Math.floor(Date.now() / 1000) + 3600 }),
+      JSON.stringify({ user_id: { user_id: 7, user_type: 'advisor', name: 'Monty' }, iss: 'roborupee.com', exp: Math.floor(Date.now() / 1000) + 3600 }),
     ).toString('base64url');
     const signingInput = `${header}.${payload}`;
     const signature = createHmac('sha256', SECRET).update(signingInput).digest('base64url');
+    // The display name is read even when nested inside the host app's user_id object (greeting + prompt).
     expect(verifyUserToken(`${signingInput}.${signature}`, SECRET)).toMatchObject({
       ok: true,
-      claims: { uid: '7', userType: 'advisor' },
+      claims: { uid: '7', userType: 'advisor', name: 'Monty' },
     });
   });
 
