@@ -269,7 +269,14 @@ export class MfAgent {
       const systemInstruction = buildSystemInstruction({
         appName: config.APP_NAME,
         assistantName: config.ASSISTANT_NAME,
-        investorProfileUrl: config.INVESTOR_PROFILE_URL,
+        serviceLinks: {
+          investorProfile: config.INVESTOR_PROFILE_URL,
+          transactions: config.TRANSACTIONS_URL,
+          holdings: config.HOLDINGS_URL,
+          networth: config.NETWORTH_URL,
+          helpCenter: config.HELP_CENTER_URL,
+          profile: config.PROFILE_URL,
+        },
         user: req.user,
         hasPortfolio: localTools.some((t) => t.declaration.name === 'get_my_portfolio'),
         hasProfile: localTools.some((t) => t.declaration.name === 'get_my_profile'),

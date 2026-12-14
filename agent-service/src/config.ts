@@ -94,6 +94,17 @@ const EnvSchema = z.object({
    * (CTA_LINK_HOSTS in widget/mf-chat.js); change both together if the domain ever changes.
    */
   INVESTOR_PROFILE_URL: z.string().url().default('https://roborupee.com/investor-profile'),
+  /**
+   * The host platform's service pages. The assistant links the ONE most relevant page as a button so the
+   * user can act (view transactions, manage holdings, get help, edit their profile) instead of only chatting.
+   * All must stay on the platform's own domain — the widget renders only that host's links as buttons.
+   * Note: HOLDINGS_URL defaults to /holdings (the paste said /holidays, treated as a typo); override if needed.
+   */
+  TRANSACTIONS_URL: z.string().url().default('https://roborupee.com/transactions'),
+  HOLDINGS_URL: z.string().url().default('https://roborupee.com/holdings'),
+  NETWORTH_URL: z.string().url().default('https://roborupee.com/networth'),
+  HELP_CENTER_URL: z.string().url().default('https://roborupee.com/help-center'),
+  PROFILE_URL: z.string().url().default('https://roborupee.com/profile'),
   ENABLE_PLAYGROUND: bool,
   /** Protects /playground and /dev/token with a browser login (any username). Required in production. */
   PLAYGROUND_PASSWORD: z.string().optional(),
