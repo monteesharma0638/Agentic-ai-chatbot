@@ -101,7 +101,7 @@ const EnvSchema = z.object({
    * Note: HOLDINGS_URL defaults to /holdings (the paste said /holidays, treated as a typo); override if needed.
    */
   TRANSACTIONS_URL: z.string().url().default('https://roborupee.com/transactions'),
-  HOLDINGS_URL: z.string().url().default('https://roborupee.com/holdings'),
+  HOLDINGS_URL: z.string().url().default('https://roborupee.com/holidays'),
   NETWORTH_URL: z.string().url().default('https://roborupee.com/networth'),
   HELP_CENTER_URL: z.string().url().default('https://roborupee.com/help-center'),
   PROFILE_URL: z.string().url().default('https://roborupee.com/profile'),
