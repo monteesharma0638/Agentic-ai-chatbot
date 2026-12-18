@@ -68,7 +68,10 @@ function pickProfileName(profile: UserProfile | null): string | undefined {
   };
   if (!profile) return undefined;
   const r = profile as Record<string, unknown>;
-  return pick(r) ?? pick(r.user) ?? pick(r.user_id) ?? pick(r.customer) ?? pick(r.profile) ?? pick(r.data) ?? pick(r.details);
+  // Robo Rupee's profile API nests the user under `record` (name at record.first_name); others use data/user/etc.
+  return (
+    pick(r) ?? pick(r.record) ?? pick(r.user) ?? pick(r.user_id) ?? pick(r.customer) ?? pick(r.profile) ?? pick(r.data) ?? pick(r.details)
+  );
 }
 
 /** The greeting uses the first word, capitalised — the same shape the widget derives from a JWT name. */

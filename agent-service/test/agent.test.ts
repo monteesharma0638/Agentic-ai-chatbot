@@ -67,7 +67,7 @@ const config = loadConfig({
   GEMINI_FALLBACK_MODEL: 'fallback-model',
   WIDGET_TOKEN_SECRET: SECRET,
   ALLOW_ANONYMOUS: 'true',
-  ALLOWED_ORIGINS: 'https://app.example.com',
+  ALLOWED_ORIGINS: 'https://app.example.com,http://localhost:3000,https://roborupee.com,https://www.roborupee.com',
   RATE_LIMIT_PER_MINUTE: '100',
 });
 
