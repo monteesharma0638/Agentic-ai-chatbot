@@ -9,6 +9,7 @@ import { decodeUserToken, signUserToken, verifyUserToken } from '../auth/userTok
 import { isProduction, type AppConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import type { McpHub } from '../mcp/hub.js';
+import type { ProfileProvider, UserProfile } from '../profile/providers.js';
 import { conversationKey, type ConversationStore } from '../store/conversations.js';
 import type { UsageService } from '../usage/usage.js';
 import { createInternalRouter } from './internal.js';
@@ -50,6 +51,27 @@ function safeEqual(a: string, b: string): boolean {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
+/** Reads a display name from a profile payload: a name / full_name / first_name / fname field, top-level or nested. */
+function pickProfileName(profile: UserProfile | null): string | undefined {
+  const pick = (o: unknown): string | undefined => {
+    if (!o || typeof o !== 'object') return undefined;
+    const r = o as Record<string, unknown>;
+    for (const k of ['name', 'full_name', 'first_name', 'fname']) {
+      const v = r[k];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return undefined;
+  };
+  if (!profile) return undefined;
+  return pick(profile) ?? pick((profile as Record<string, unknown>).user) ?? pick((profile as Record<string, unknown>).user_id);
+}
+
+/** The greeting uses the first word, capitalised — the same shape the widget derives from a JWT name. */
+function firstName(name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? '';
+  return first ? first[0].toUpperCase() + first.slice(1) : '';
+}
+
 declare module 'express-serve-static-core' {
   interface Request {
     chatUser?: ChatUser;
@@ -63,8 +85,10 @@ export function createApp(deps: {
   usage: UsageService;
   config: AppConfig;
   log: Logger;
+  profile?: ProfileProvider | null;
 }) {
   const { agent, hub, store, usage, config, log } = deps;
+  const profile = deps.profile ?? null;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', parseTrustProxy(config.TRUST_PROXY));
@@ -91,28 +115,27 @@ export function createApp(deps: {
   const chatJson = express.json({ limit: `${config.MAX_UPLOAD_MB}mb` });
 
   // ---------- identity ----------
+  /**
+   * Verifies a browser-supplied bearer token the same way for every route, and returns null when tokens
+   * aren't enabled at all (no playground token match and no signing secret). Playground only: a token the
+   * operator pre-loaded in PLAYGROUND_USER_TOKEN is trusted as-is (decoded, not signature-verified), so a
+   * real host-app JWT can be used in the playground without putting the host's signing secret in this env.
+   * Tied to the playground kill-switch: it stops working the moment ENABLE_PLAYGROUND is false.
+   */
+  const verifyBearerToken = (token: string): ReturnType<typeof verifyUserToken> | null => {
+    if (config.PLAYGROUND_USER_TOKEN && config.ENABLE_PLAYGROUND && safeEqual(token, config.PLAYGROUND_USER_TOKEN)) {
+      return decodeUserToken(token);
+    }
+    if (!config.WIDGET_TOKEN_SECRET) return null;
+    return verifyUserToken(token, config.WIDGET_TOKEN_SECRET);
+  };
+
   const identify = (req: Request, res: Response, next: NextFunction) => {
     const auth = req.headers.authorization;
     if (auth?.startsWith('Bearer ')) {
       const token = auth.slice(7).trim();
-      // Playground only: a token the operator pre-loaded in PLAYGROUND_USER_TOKEN is trusted as-is
-      // (decoded, not signature-verified), so a real host-app JWT can be used in the playground without
-      // putting the host's signing secret in this env. Tied to the playground kill-switch: it stops working
-      // the moment ENABLE_PLAYGROUND is false, so turning the playground off before launch also disables this.
-      if (config.PLAYGROUND_USER_TOKEN && config.ENABLE_PLAYGROUND && safeEqual(token, config.PLAYGROUND_USER_TOKEN)) {
-        const trusted = decodeUserToken(token);
-        if (!trusted.ok) {
-          return void res.status(401).json({
-            error: trusted.reason === 'expired' ? 'token_expired' : 'invalid_token',
-            message: 'Your session has timed out. Refresh the page to keep chatting.',
-          });
-        }
-        const { uid, name, risk, userType } = trusted.claims;
-        req.chatUser = { id: uid, name, risk_profile: risk, guest: false, user_type: userType, token };
-        return next();
-      }
-      if (!config.WIDGET_TOKEN_SECRET) return void res.status(401).json({ error: 'tokens_not_enabled' });
-      const result = verifyUserToken(token, config.WIDGET_TOKEN_SECRET);
+      const result = verifyBearerToken(token);
+      if (result === null) return void res.status(401).json({ error: 'tokens_not_enabled' });
       if (!result.ok) {
         return void res.status(401).json({
           error: result.reason === 'expired' ? 'token_expired' : 'invalid_token',
@@ -120,7 +143,7 @@ export function createApp(deps: {
         });
       }
       const { uid, name, risk, userType } = result.claims;
-      // Keep the verified token so the portfolio provider can read this user's own holdings from the host app.
+      // Keep the verified token so the portfolio/profile providers can read this user's own data from the host app.
       req.chatUser = { id: uid, name, risk_profile: risk, guest: false, user_type: userType, token };
       return next();
     }
@@ -260,10 +283,51 @@ export function createApp(deps: {
   });
 
   // ---------- widget script ----------
-  /** Public, non-personal settings the widget needs before the first message (greeting, suggested questions). */
-  app.get('/api/widget/config', (_req, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    res.json({ assistant_name: config.ASSISTANT_NAME, app_name: config.APP_NAME, portfolio: config.PORTFOLIO_SOURCE !== 'none' });
+  // The signed-in user's first name, so the widget can always greet by name even when the host's JWT carries
+  // no name claim: taken from the token when it has one, otherwise read from the profile API (briefly cached
+  // per user so a page reload doesn't re-hit the host app).
+  const nameCache = new Map<string, { name: string; at: number }>();
+  const NAME_TTL_MS = 5 * 60_000;
+  const resolveUserName = async (uid: string, jwtName: string | undefined, token: string): Promise<string> => {
+    if (jwtName) return firstName(jwtName);
+    if (!profile) return '';
+    const hit = nameCache.get(uid);
+    if (hit && Date.now() - hit.at < NAME_TTL_MS) return hit.name;
+    try {
+      const picked = pickProfileName(await profile.getProfile(uid, token));
+      const name = picked ? firstName(picked) : '';
+      nameCache.set(uid, { name, at: Date.now() });
+      if (nameCache.size > 10_000) for (const [k, v] of nameCache) if (Date.now() - v.at >= NAME_TTL_MS) nameCache.delete(k);
+      return name;
+    } catch (err) {
+      // The greeting is best-effort: a profile-API hiccup must never break config loading.
+      log.warn({ err: (err as Error).message, user: uid }, 'widget config: profile name lookup failed');
+      return '';
+    }
+  };
+
+  /** Settings the widget needs before the first message (greeting, suggested questions); adds the user's name when signed in. */
+  app.get('/api/widget/config', async (req, res) => {
+    const body: Record<string, unknown> = {
+      assistant_name: config.ASSISTANT_NAME,
+      app_name: config.APP_NAME,
+      portfolio: config.PORTFOLIO_SOURCE !== 'none',
+    };
+    const auth = req.headers.authorization;
+    if (auth?.startsWith('Bearer ')) {
+      // Per-user from here on: never let a shared cache serve one user's name to another.
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.vary('Authorization');
+      const token = auth.slice(7).trim();
+      const result = verifyBearerToken(token);
+      if (result?.ok) {
+        const name = await resolveUserName(result.claims.uid, result.claims.name, token);
+        if (name) body.user_name = name;
+      }
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+    }
+    res.json(body);
   });
 
   const embedPath = resolve(PUBLIC_DIR, 'embed.js');

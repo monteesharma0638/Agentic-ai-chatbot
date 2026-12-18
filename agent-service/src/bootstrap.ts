@@ -45,7 +45,7 @@ export async function createAgentRuntime(opts: { defaultMcpServers?: McpServerCo
   });
 
   const agent = new MfAgent({ model: genai.models, hub, store, usage, config, log: logger, portfolio, profile });
-  const app = createApp({ agent, hub, store, usage, config, log: logger });
+  const app = createApp({ agent, hub, store, usage, config, log: logger, profile });
 
   return {
     app,

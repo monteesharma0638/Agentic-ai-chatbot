@@ -534,23 +534,23 @@
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 24px 24px 8px;
+  padding: 16px 20px 8px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 8px;
   scrollbar-width: thin;
   scrollbar-color: rgba(124, 92, 255, 0.35) transparent;
 }
 .mfc-msg {
   display: flex;
-  gap: 16px;
 }
 .mfc-user {
   align-self: flex-end;
   max-width: 80%;
 }
 .mfc-assistant {
-  align-self: stretch;
+  align-self: flex-start;
+  max-width: 85%;
 }
 .mfc-body {
   flex: 1;
@@ -575,28 +575,28 @@
 }
 .mfc-assistant .mfc-bubble {
   border: 1.5px solid var(--mfc-bot-edge);
-  border-radius: 4px 18px 18px 18px;
-  padding: 1.2rem 1.4rem;
+  border-radius: 4px 14px 14px 14px;
+  padding: 0.7rem 1rem;
 }
 .mfc-assistant .mfc-bubble:has(> .mfc-md:empty) {
   display: none;
 }
 .mfc-user .mfc-bubble {
   border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 32px 32px 0 32px;
-  padding: 0.85rem 1.2rem;
+  border-radius: 14px 14px 2px 14px;
+  padding: 0.55rem 0.9rem;
 }
 .mfc-user .mfc-md {
   white-space: pre-wrap;
 }
 .mfc-time {
-  margin-top: 8px;
+  margin-top: 3px;
   color: var(--mfc-muted);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   text-align: right;
 }
 .mfc-user .mfc-time {
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .mfc-time:empty {
   display: none;
@@ -1507,9 +1507,6 @@
     padding-left: 16px;
     padding-right: 16px;
   }
-  .mfc-msg {
-    gap: 12px;
-  }
   .mfc-avatar {
     width: 32px;
     height: 32px;
@@ -1526,7 +1523,7 @@
     font-size: 14px;
   }
   .mfc-assistant .mfc-bubble {
-    padding: 1rem 1.1rem;
+    padding: 0.65rem 0.9rem;
   }
   .mfc-choices {
     flex-direction: column;

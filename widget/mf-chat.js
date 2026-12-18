@@ -504,7 +504,7 @@ export function mountMfChat(root, opts) {
     if (role === 'assistant') {
       body = el('div', 'mfc-body');
       body.append(bubble);
-      wrap.append(avatar(), body);
+      wrap.append(body);
     } else {
       wrap.append(bubble);
     }
@@ -1415,12 +1415,18 @@ export function mountMfChat(root, opts) {
   async function loadSettings() {
     if (!o.configUrl) return;
     try {
-      const res = await fetch(o.configUrl, { headers: { Accept: 'application/json' }, credentials: o.credentials });
+      // Send auth so the server can identify the user and return their name (the host JWT may not carry one).
+      const res = await fetch(o.configUrl, {
+        headers: { Accept: 'application/json', ...(typeof o.headers === 'function' ? o.headers() : o.headers) },
+        credentials: o.credentials,
+      });
       if (!res.ok) return;
       const c = await res.json();
       features.assistantName = typeof c.assistant_name === 'string' ? c.assistant_name : '';
       features.appName = typeof c.app_name === 'string' ? c.app_name : '';
       features.portfolio = Boolean(c.portfolio);
+      // Fill a blank greeting name from the server (which can read it from the profile API when the token lacks it).
+      if (!o.userName && typeof c.user_name === 'string' && c.user_name.trim()) o.userName = c.user_name.trim();
     } catch {
       /* settings only personalise the greeting */
     }
