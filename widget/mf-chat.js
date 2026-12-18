@@ -1416,9 +1416,11 @@ export function mountMfChat(root, opts) {
     if (!o.configUrl) return;
     try {
       // Send auth so the server can identify the user and return their name (the host JWT may not carry one).
+      // `no-store` so a stale copy of the old public, name-less config response is never reused for this user.
       const res = await fetch(o.configUrl, {
         headers: { Accept: 'application/json', ...(typeof o.headers === 'function' ? o.headers() : o.headers) },
         credentials: o.credentials,
+        cache: 'no-store',
       });
       if (!res.ok) return;
       const c = await res.json();
