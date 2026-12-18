@@ -51,19 +51,24 @@ function safeEqual(a: string, b: string): boolean {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
-/** Reads a display name from a profile payload: a name / full_name / first_name / fname field, top-level or nested. */
+/** Reads a display name from a profile payload: a common name field, at the top level or one object deep. */
 function pickProfileName(profile: UserProfile | null): string | undefined {
+  const KEYS = [
+    'name', 'full_name', 'fullname', 'fullName', 'first_name', 'firstname', 'firstName',
+    'fname', 'customer_name', 'cust_name', 'display_name', 'user_name', 'username',
+  ];
   const pick = (o: unknown): string | undefined => {
     if (!o || typeof o !== 'object') return undefined;
     const r = o as Record<string, unknown>;
-    for (const k of ['name', 'full_name', 'first_name', 'fname']) {
+    for (const k of KEYS) {
       const v = r[k];
       if (typeof v === 'string' && v.trim()) return v.trim();
     }
     return undefined;
   };
   if (!profile) return undefined;
-  return pick(profile) ?? pick((profile as Record<string, unknown>).user) ?? pick((profile as Record<string, unknown>).user_id);
+  const r = profile as Record<string, unknown>;
+  return pick(r) ?? pick(r.user) ?? pick(r.user_id) ?? pick(r.customer) ?? pick(r.profile) ?? pick(r.data) ?? pick(r.details);
 }
 
 /** The greeting uses the first word, capitalised — the same shape the widget derives from a JWT name. */
@@ -294,7 +299,13 @@ export function createApp(deps: {
     const hit = nameCache.get(uid);
     if (hit && Date.now() - hit.at < NAME_TTL_MS) return hit.name;
     try {
-      const picked = pickProfileName(await profile.getProfile(uid, token));
+      const fetched = await profile.getProfile(uid, token);
+      const picked = pickProfileName(fetched);
+      // If a profile came back but no field looked like a name, log its key names (never values) so the real
+      // field can be added to pickProfileName.
+      if (!picked && fetched && Object.keys(fetched).length) {
+        log.warn({ user: uid, keys: Object.keys(fetched) }, 'widget config: profile had no recognised name field');
+      }
       const name = picked ? firstName(picked) : '';
       nameCache.set(uid, { name, at: Date.now() });
       if (nameCache.size > 10_000) for (const [k, v] of nameCache) if (Date.now() - v.at >= NAME_TTL_MS) nameCache.delete(k);
