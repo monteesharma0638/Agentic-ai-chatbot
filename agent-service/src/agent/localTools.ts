@@ -60,6 +60,26 @@ export const LOCAL_TOOLS: LocalTool[] = [
   },
   {
     declaration: {
+      name: 'get_my_networth',
+      description:
+        "Get the signed-in user's total net worth and full asset breakdown from the app: their overall value, " +
+        'amount invested and gain, and every asset type they track — mutual funds, stocks, fixed deposits, gold, ' +
+        'EPF/PPF, cash and any liabilities — with per-item details (e.g. SIP amount, FD maturity, stock quantity). ' +
+        'Call this for "my net worth / total wealth / how much do I have in all", for how their wealth is split ' +
+        'across asset types, or for any question about a non-mutual-fund asset they hold (their stocks, FDs, gold, ' +
+        'PPF, loans). For analysis of their mutual funds alone (per-fund value, XIRR, allocation) use get_my_portfolio.',
+    },
+    enabled: (ctx) => typeof ctx.portfolio?.getNetworth === 'function' && !ctx.user.guest,
+    async execute(_args, ctx) {
+      const networth = await ctx.portfolio!.getNetworth!(ctx.user.id, ctx.user.token, ctx.signal);
+      if (!networth || Object.keys(networth).length === 0) {
+        return { ok: true, data: { networth: null, note: 'No net-worth details are on file for this user yet.' }, text: '' };
+      }
+      return { ok: true, data: { networth }, text: '' };
+    },
+  },
+  {
+    declaration: {
       name: 'get_my_profile',
       description:
         "Get the signed-in user's own personal details from the app — such as their name, contact details, date of " +

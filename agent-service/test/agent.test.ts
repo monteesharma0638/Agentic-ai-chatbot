@@ -13,7 +13,7 @@ import { loadConfig } from '../src/config.js';
 import { createApp } from '../src/http/app.js';
 import { McpHub } from '../src/mcp/hub.js';
 import { aggregateHoldings, DemoPortfolioProvider, RoboRupeePortfolioProvider } from '../src/portfolio/providers.js';
-import { DemoProfileProvider, RoboRupeeProfileProvider, unwrapProfile } from '../src/profile/providers.js';
+import { DemoProfileProvider, redactProfile, RoboRupeeProfileProvider, unwrapProfile } from '../src/profile/providers.js';
 import { conversationKey, createConversationStore, MemoryStore } from '../src/store/conversations.js';
 import { MemoryUsageService } from '../src/usage/usage.js';
 
@@ -147,6 +147,16 @@ describe('charts from tool results', () => {
   it('skips a pie for fewer than 3 funds', () => {
     const charts = chartsFromToolResult('analyze_portfolio', { total_value: 300, holdings: [holding('A', 200), holding('B', 100)] });
     expect(charts).toEqual([]);
+  });
+
+  it('skips a null / non-object holding instead of crashing', () => {
+    const charts = chartsFromToolResult('get_my_portfolio', {
+      total_value: 450,
+      holdings: [holding('A Fund', 200), null, 'oops', holding('B Fund', 150), holding('C Fund', 100)],
+    } as never);
+    const donut = charts[0] as Extract<Chart, { kind: 'donut' }>;
+    expect(donut.kind).toBe('donut');
+    expect(donut.slices.map((s) => s.label)).toEqual(['A Fund', 'B Fund', 'C Fund']);
   });
 
   it('draws ranking, comparison and future-estimate bars', () => {
@@ -344,6 +354,39 @@ describe('agent loop (fake Gemini + real MCP server)', () => {
     expect(calls).toEqual(['primary-model', 'fallback-model']);
     expect(done.type).toBe('done');
     expect(done.reply).toBe('fallback answer');
+  });
+
+  it('fails over on a statusless stream glitch (truncated SSE JSON), not just on HTTP errors', async () => {
+    // The SDK surfaces a garbled/cut-off stream chunk as a plain Error with no .status; it used to
+    // dead-end the turn (charts but an empty reply). It must now fail over like a 503.
+    const calls: string[] = [];
+    const model: ModelClient = {
+      async generateContentStream(params) {
+        calls.push(params.model);
+        if (params.model === 'primary-model') {
+          return (async function* () {
+            throw new Error('Incomplete JSON segment at the end');
+          })();
+        }
+        return (async function* () {
+          yield { candidates: [{ content: { role: 'model', parts: [{ text: 'recovered answer' }] }, finishReason: 'STOP' }] } as unknown as GenerateContentResponse;
+        })();
+      },
+    };
+    const agent = new MfAgent({ model, hub, store: new MemoryStore(60_000), config, log });
+    const done = (await collect(agent.chat({ message: 'hi', user: user('u10') }))).at(-1) as Extract<AgentEvent, { type: 'done' }>;
+    expect(calls).toEqual(['primary-model', 'fallback-model']);
+    expect(done.type).toBe('done');
+    expect(done.reply).toBe('recovered answer');
+  });
+
+  it('does NOT retry a genuine (non-transient) error — it surfaces instead of being hidden', async () => {
+    // A real code/parse bug with no status and no transient signature must not be swallowed by failover.
+    const model = new FakeModel([() => new Error('Cannot read properties of undefined (reading x)')]);
+    const agent = new MfAgent({ model, hub, store: new MemoryStore(60_000), config, log });
+    const events = await collect(agent.chat({ message: 'hi', user: user('u11') }));
+    expect(model.calls).toHaveLength(1); // the fallback model was never tried
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'model_error' });
   });
 
   it('rewinds partial text and retries on the next model when a stream dies mid-answer', async () => {
@@ -658,6 +701,17 @@ describe('Robo Rupee portfolio provider', () => {
     expect(closed.asset_class).toBe('Debt');
   });
 
+  it('skips null / non-object rows instead of crashing the whole portfolio', () => {
+    const holdings = aggregateHoldings([
+      null,
+      undefined,
+      'oops',
+      { scheme: 'A', isin: 'INF000000001', units: '5', current_value: '150' },
+    ] as never);
+    expect(holdings).toHaveLength(1);
+    expect(holdings[0].scheme_name).toBe('A');
+  });
+
   it('forwards the user token as the bearer and parses records', async () => {
     const seen: { url: string; auth?: string } = { url: '' };
     const provider = new RoboRupeePortfolioProvider(roboCfg, log);
@@ -702,6 +756,47 @@ describe('Robo Rupee portfolio provider', () => {
       globalThis.fetch = original;
     }
   });
+
+  it('reads net worth from the same endpoint and trims it to a model-friendly shape', async () => {
+    const provider = new RoboRupeePortfolioProvider(roboCfg, log);
+    const original = globalThis.fetch;
+    const networth = {
+      summary: { assets: 925000, liabilities: 150000, networth: 775000, invested: 760000, gain: 165000, gain_pct: 21.7 },
+      categories: [{ key: 'stocks', label: 'Stocks', current: 210000, invested: 180000, gain: 30000, count: 4 }],
+      items: { stocks: [{ name: 'Infy', current: 210000 }] },
+      mfc: { current: 410000, cost: 350000, schemes: 3 },
+      returns: { months: Array.from({ length: 36 }, (_, i) => ({ key: `m${i}`, value: 0 })), this_month: 1, last_month: 2, change_pct: 3 },
+      history: Array.from({ length: 40 }, (_, i) => ({ d: `d${i}`, n: i })),
+      today: '2026-12-28',
+    };
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ success: true, records: [], networth }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+    try {
+      const nw = (await provider.getNetworth('7', 'user-jwt-token'))!;
+      expect(nw.summary).toEqual(networth.summary);
+      expect(nw.mf_consolidated).toEqual(networth.mfc); // mfc renamed for the model
+      expect(nw).not.toHaveProperty('mfc');
+      expect(nw.returns).toEqual({ this_month: 1, last_month: 2, change_pct: 3 }); // zero-filled months dropped
+      expect((nw.history as unknown[]).length).toBe(30); // capped
+      expect(nw.as_of).toBe('2026-12-28');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('returns no net worth for guests, from the demo provider it is sample data, and null when the payload omits it', async () => {
+    const provider = new RoboRupeePortfolioProvider(roboCfg, log);
+    expect(await provider.getNetworth('guest:abc')).toBeNull();
+    expect(await new DemoPortfolioProvider().getNetworth('7')).toMatchObject({ summary: expect.any(Object) });
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ success: true, records: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+    try {
+      expect(await provider.getNetworth('7', 'tok')).toBeNull();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
 
 describe('Robo Rupee profile provider', () => {
@@ -712,10 +807,36 @@ describe('Robo Rupee profile provider', () => {
     ROBORUPEE_TIMEOUT_MS: 5000,
   };
 
-  it('unwraps a { success, data } envelope, else returns the body without the success flag', () => {
+  it('unwraps a { success, data } / { success, record } envelope, else returns the body without the success flag', () => {
     expect(unwrapProfile({ success: true, data: { name: 'A', pan: 'X' } })).toEqual({ name: 'A', pan: 'X' });
+    expect(unwrapProfile({ success: true, record: { first_name: 'N', pan_no: 'X' } })).toEqual({ first_name: 'N', pan_no: 'X' });
     expect(unwrapProfile({ success: true, profile: { name: 'B' } })).toEqual({ name: 'B' });
     expect(unwrapProfile({ success: true, name: 'C', email: 'c@x.com' })).toEqual({ name: 'C', email: 'c@x.com' });
+  });
+
+  it('redactProfile drops the Aadhaar blob and oversized strings, keeps masked ids and nested data', () => {
+    expect(
+      redactProfile({ name: 'A', aadhar_data: 'x', blob: 'y'.repeat(5000), masked_pan: 'AB••E', profile: { risk_profile: 'Moderate' } }),
+    ).toEqual({ name: 'A', masked_pan: 'AB••E', profile: { risk_profile: 'Moderate' } });
+  });
+
+  it('strips the heavy base64 Aadhaar blob before the profile reaches the model', async () => {
+    const provider = new RoboRupeeProfileProvider(roboCfg, log);
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ success: true, record: { first_name: 'N', aadhar_data: 'Z'.repeat(16000), masked_pan: 'AW••E', profile: { occupation: 'Salaried' } } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+    try {
+      const profile = (await provider.getProfile('7', 'tok'))!;
+      expect(profile).not.toHaveProperty('aadhar_data');
+      expect(profile.first_name).toBe('N');
+      expect(profile.masked_pan).toBe('AW••E');
+      expect(profile.profile).toEqual({ occupation: 'Salaried' }); // nested profile kept for tailoring
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   it('forwards the user token as the bearer and passes the whole profile through', async () => {

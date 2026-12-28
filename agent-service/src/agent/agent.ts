@@ -83,6 +83,20 @@ function errorStatus(err: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined;
 }
 
+/**
+ * Transient stream/transport failures the SDK surfaces with NO HTTP status: a truncated/garbled
+ * SSE chunk ("Incomplete JSON segment at the end") or a dropped connection. They are worth retrying
+ * on the next model rather than dead-ending the turn. The match is deliberately narrow so genuine
+ * code errors (a TypeError, say) still surface instead of being retried and hidden.
+ */
+const RETRIABLE_STREAM_ERROR =
+  /incomplete json|unexpected end|unterminated|failed to parse|json parse|fetch failed|socket hang up|econnreset|econnrefused|etimedout|epipe|network error|premature close|other side closed|terminated/i;
+
+function isRetriableStreamError(err: unknown): boolean {
+  const message = (err as { message?: unknown })?.message;
+  return typeof message === 'string' && RETRIABLE_STREAM_ERROR.test(message);
+}
+
 /** Attached images / PDFs become inline parts on the user turn; they are sent to the model but never stored. */
 function attachmentParts(attachments?: Attachment[]): Part[] {
   return (attachments ?? []).map((a) => ({ inlineData: { mimeType: a.mime_type, data: a.data } }));
@@ -186,7 +200,7 @@ export class MfAgent {
             this.noThinking.add(model);
             continue;
           }
-          if (status !== undefined && FAILOVER_STATUSES.has(status)) {
+          if ((status !== undefined && FAILOVER_STATUSES.has(status)) || (status === undefined && isRetriableStreamError(err))) {
             this.coolingUntil.set(model, Date.now() + config.MODEL_COOLDOWN_SECONDS * 1000);
             log.warn({ model, status, err: message.slice(0, 200) }, 'Model failed; switching to the next model');
             break;
@@ -279,6 +293,7 @@ export class MfAgent {
         },
         user: req.user,
         hasPortfolio: localTools.some((t) => t.declaration.name === 'get_my_portfolio'),
+        hasNetworth: localTools.some((t) => t.declaration.name === 'get_my_networth'),
         hasProfile: localTools.some((t) => t.declaration.name === 'get_my_profile'),
         page: req.context ?? undefined,
         profile: req.profile ?? undefined,

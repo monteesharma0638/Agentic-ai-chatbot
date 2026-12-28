@@ -17,6 +17,7 @@ const LABELS: Record<string, string> = {
   rank_funds_in_category: 'Finding the top performers',
   analyze_portfolio: 'Going through your investments',
   get_my_portfolio: 'Going through your investments',
+  get_my_networth: 'Adding up your net worth',
   get_my_profile: 'Looking up your details',
 };
 
@@ -72,7 +73,9 @@ function donutSlices(items: { label: string; value: number }[], otherLabel: (n: 
 function portfolioCharts(d: Json): Chart[] {
   const charts: Chart[] = [];
   const total = num(d.total_value);
-  const holdings = (Array.isArray(d.holdings) ? d.holdings : []) as { scheme_name: string; current_value: number }[];
+  const holdings = (Array.isArray(d.holdings) ? d.holdings : []).filter(
+    (h): h is { scheme_name: string; current_value: number } => Boolean(h) && typeof h === 'object',
+  );
 
   if (total && holdings.length >= 3) {
     const donut: DonutChart = {
@@ -81,7 +84,7 @@ function portfolioCharts(d: Json): Chart[] {
       subtitle: `Split across your ${holdings.length} funds`,
       center_label: rupees(total),
       slices: donutSlices(
-        holdings.map((h) => ({ label: shortFundName(h.scheme_name), value: h.current_value })),
+        holdings.map((h) => ({ label: shortFundName(h.scheme_name), value: num(h.current_value) ?? 0 })),
         (n) => `${n} other funds`,
       ),
     };
@@ -99,6 +102,45 @@ function portfolioCharts(d: Json): Chart[] {
       bars: [
         { label: 'Money put in', value: invested, muted: true },
         { label: 'Worth now', value: invested + gain },
+      ],
+    });
+  }
+  return charts;
+}
+
+/** The user's net worth: a donut of where their wealth sits by asset type, plus money put in vs. worth now. */
+function networthCharts(d: Json): Chart[] {
+  const nw = (d.networth && typeof d.networth === 'object' ? d.networth : d) as Json;
+  const summary = (nw.summary && typeof nw.summary === 'object' ? nw.summary : {}) as Json;
+  const categories = (Array.isArray(nw.categories) ? nw.categories : []) as { label?: string; key?: string; current?: number }[];
+  const charts: Chart[] = [];
+
+  const slices = categories
+    .filter((c): c is { label?: string; key?: string; current?: number } => Boolean(c) && typeof c === 'object')
+    .map((c) => ({ label: String(c.label ?? c.key ?? 'Other'), value: num(c.current) ?? 0 }))
+    .filter((s) => s.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const assets = num(summary.assets) ?? slices.reduce((s, c) => s + c.value, 0);
+  if (slices.length >= 2 && assets > 0) {
+    charts.push({
+      kind: 'donut',
+      title: 'Where your wealth is',
+      subtitle: `Across ${slices.length} asset types`,
+      center_label: rupees(assets),
+      slices: donutSlices(slices, (n) => `${n} more`),
+    });
+  }
+
+  const invested = num(summary.invested);
+  const worth = num(summary.networth) ?? num(summary.assets);
+  if (invested && invested > 0 && worth !== null) {
+    charts.push({
+      kind: 'bar',
+      unit: 'inr',
+      title: 'Money put in vs. worth now',
+      bars: [
+        { label: 'Money put in', value: invested, muted: true },
+        { label: 'Worth now', value: worth },
       ],
     });
   }
@@ -231,6 +273,8 @@ export function chartsFromToolResult(name: string, data: unknown): Chart[] {
     case 'get_my_portfolio':
     case 'analyze_portfolio':
       return portfolioCharts(d);
+    case 'get_my_networth':
+      return networthCharts(d);
     case 'compare_funds':
       return [compareChart(d)].filter((c) => c !== null);
     case 'rank_funds_in_category':

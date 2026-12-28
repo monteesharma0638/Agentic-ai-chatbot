@@ -36,6 +36,11 @@ export class DemoProfileProvider implements ProfileProvider {
       state: 'Maharashtra',
       risk_profile: 'Moderate',
       kyc_status: 'Verified',
+      occupation: 'Salaried',
+      annual_income: '₹10–25 lakh',
+      investment_goal: 'Retirement',
+      nationality: 'Indian',
+      residential_status: 'Resident',
     };
   }
 }
@@ -92,20 +97,40 @@ export class RoboRupeeProfileProvider implements ProfileProvider {
     if (!body || typeof body !== 'object' || (body as { success?: boolean }).success === false) {
       throw new Error('Your profile is unavailable right now. Please try again in a moment.');
     }
-    return unwrapProfile(body);
+    return redactProfile(unwrapProfile(body));
   }
 }
 
 /**
  * Pulls the profile object out of the response. The host app wraps its read APIs as
- * `{ success, data }` (holdings uses `{ success, records }`), so prefer `data`/`profile`;
- * otherwise return the body itself with the `success` envelope flag dropped.
+ * `{ success, data }` / `{ success, record }` (holdings uses `{ success, records }`), so prefer
+ * `data`/`record`/`profile`/`user`; otherwise return the body itself with the `success` flag dropped.
  */
 export function unwrapProfile(body: Record<string, unknown>): UserProfile {
-  const inner = body.data ?? body.profile ?? body.user;
+  const inner = body.data ?? body.record ?? body.profile ?? body.user;
   if (inner && typeof inner === 'object' && !Array.isArray(inner)) return inner as UserProfile;
   const { success: _success, ...rest } = body as { success?: unknown } & Record<string, unknown>;
   return rest;
+}
+
+/** Top-level keys that carry raw identity documents (e.g. the ~16 KB base64 Aadhaar XML, with a photo). */
+const HEAVY_PROFILE_KEYS = new Set(['aadhar_data', 'aadhaar_data', 'aadhar_xml', 'aadhar_photo', 'pan_image', 'document']);
+
+/**
+ * Drops the heavy, sensitive raw blobs the profile API returns before the profile reaches the model:
+ * the base64 Aadhaar document and anything similarly large. It is a token sink and must never be sent
+ * to the model or stored — the masked identifiers (masked_pan, masked aadhar_no) that stay are enough
+ * to answer "what's my PAN / Aadhaar on file". Everything else (name, contact, KYC flags, the nested
+ * profile and the investor-profile answers) is passed through.
+ */
+export function redactProfile(profile: UserProfile): UserProfile {
+  const out: UserProfile = {};
+  for (const [key, value] of Object.entries(profile)) {
+    if (HEAVY_PROFILE_KEYS.has(key)) continue;
+    if (typeof value === 'string' && value.length > 4000) continue; // guards against future base64 blobs
+    out[key] = value;
+  }
+  return out;
 }
 
 /** Profile shares PORTFOLIO_SOURCE: the signed-in user's holdings and profile come from the same backend. */

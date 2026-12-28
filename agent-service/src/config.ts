@@ -98,7 +98,8 @@ const EnvSchema = z.object({
    * The host platform's service pages. The assistant links the ONE most relevant page as a button so the
    * user can act (view transactions, manage holdings, get help, edit their profile) instead of only chatting.
    * All must stay on the platform's own domain — the widget renders only that host's links as buttons.
-   * Note: HOLDINGS_URL defaults to /holdings (the paste said /holidays, treated as a typo); override if needed.
+   * Note: HOLDINGS_URL's path is /holidays on purpose — the real Robo Rupee route is spelled that way and
+   * serves the user's holdings (confirmed, not a typo). Leave it unless the route itself changes.
    */
   TRANSACTIONS_URL: z.string().url().default('https://roborupee.com/transactions'),
   HOLDINGS_URL: z.string().url().default('https://roborupee.com/holidays'),

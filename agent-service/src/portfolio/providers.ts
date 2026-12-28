@@ -9,9 +9,19 @@ import type { Logger } from '../logger.js';
  * `token` is the caller's own verified bearer token, forwarded to the host app's
  * read API so it returns *that* user's holdings (never a shared/other user's).
  */
+/**
+ * The signed-in user's net worth as the Robo Rupee app tracks it: a summary (total assets,
+ * liabilities, amount invested, gain), a per-asset-type breakdown and the individual items, plus
+ * the mutual-fund consolidated figures. Shape is left open — the whole (trimmed) object is handed
+ * to the model so it can answer about any asset the user tracks, not only mutual funds.
+ */
+export type Networth = Record<string, unknown>;
+
 export interface PortfolioProvider {
   readonly name: string;
   getHoldings(userId: string, token?: string, signal?: AbortSignal): Promise<Holding[]>;
+  /** The user's whole net worth across every asset type they track; absent providers don't support it. */
+  getNetworth?(userId: string, token?: string, signal?: AbortSignal): Promise<Networth | null>;
   close?(): Promise<void>;
 }
 
@@ -34,12 +44,36 @@ export class DemoPortfolioProvider implements PortfolioProvider {
       { scheme_code: 119091, units: 4.1, invested_amount: 20000 }, // HDFC Liquid
     ];
   }
+
+  async getNetworth(userId: string): Promise<Networth | null> {
+    if (GUEST.test(userId)) return null;
+    return {
+      summary: { assets: 925000, liabilities: 150000, networth: 775000, invested: 760000, gain: 165000, gain_pct: 21.7, emi: 12000 },
+      categories: [
+        { key: 'mutual_funds', label: 'Mutual Funds', current: 410000, invested: 350000, gain: 60000, gain_pct: 17.1, count: 3 },
+        { key: 'stocks', label: 'Stocks', current: 210000, invested: 180000, gain: 30000, gain_pct: 16.7, count: 4 },
+        { key: 'fixed_deposits', label: 'Fixed Deposits', current: 155000, invested: 150000, gain: 5000, gain_pct: 3.3, count: 1 },
+        { key: 'gold', label: 'Gold', current: 90000, invested: 50000, gain: 40000, gain_pct: 80, count: 1 },
+        { key: 'epf_ppf', label: 'EPF / PPF', current: 60000, invested: 30000, gain: 30000, gain_pct: 100, count: 1 },
+      ],
+      as_of: new Date().toISOString().slice(0, 10),
+    };
+  }
 }
 
-/** One row of the Robo Rupee holdings API (`GET /api/holdings/get`). Strings are decimal values. */
+/**
+ * One row of the Robo Rupee holdings API (`GET /api/holdings/get`). Strings are decimal values.
+ * The source carries extra administrative fields (amc, folio, plan, option_type, gain, broker, rta,
+ * is_demat, has_nominee, last_txn_date); they are typed here for reference but not all are used —
+ * `analyze_portfolio` re-values each holding at the live AMFI NAV and derives gain and AMC itself.
+ */
 interface RoboRupeeRecord {
   scheme?: string;
+  amc?: string | null;
+  folio?: string | null;
   isin?: string | null;
+  plan?: string | null;
+  option_type?: string | null;
   asset_class?: string | null;
   asset_type?: string | null;
   units?: string | number | null;
@@ -47,6 +81,13 @@ interface RoboRupeeRecord {
   nav_date?: string | null;
   cost_value?: string | number | null;
   current_value?: string | number | null;
+  gain?: string | number | null;
+  gain_pct?: string | number | null;
+  broker?: string | null;
+  rta?: string | null;
+  is_demat?: number | null;
+  has_nominee?: number | null;
+  last_txn_date?: string | null;
 }
 
 const toNum = (v: unknown): number => {
@@ -79,6 +120,28 @@ export class RoboRupeePortfolioProvider implements PortfolioProvider {
 
   async getHoldings(userId: string, token?: string, signal?: AbortSignal): Promise<Holding[]> {
     if (GUEST.test(userId)) return [];
+    const body = await this.request(userId, token, signal);
+    const records = (body as { records?: RoboRupeeRecord[] }).records;
+    if (!Array.isArray(records)) {
+      throw new Error('Your portfolio is unavailable right now. Please try again in a moment.');
+    }
+    return aggregateHoldings(records);
+  }
+
+  /**
+   * The signed-in user's whole net worth — not only mutual funds but every asset type they track
+   * (stocks, fixed deposits, gold, EPF/PPF, cash) and any liabilities, with totals and gains. The
+   * holdings endpoint returns this in the same payload as the MF records, so one call serves both.
+   */
+  async getNetworth(userId: string, token?: string, signal?: AbortSignal): Promise<Networth | null> {
+    if (GUEST.test(userId)) return null;
+    const body = await this.request(userId, token, signal);
+    const nw = (body as { networth?: unknown }).networth;
+    return nw && typeof nw === 'object' && !Array.isArray(nw) ? trimNetworth(nw as Record<string, unknown>) : null;
+  }
+
+  /** One authenticated GET to the holdings endpoint; the customer is taken from the bearer token. */
+  private async request(userId: string, token?: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const bearer = token || this.cfg.ROBORUPEE_API_TOKEN;
     if (!bearer) {
       throw new Error('Cannot read your portfolio: no access token was provided for the holdings service.');
@@ -105,18 +168,39 @@ export class RoboRupeePortfolioProvider implements PortfolioProvider {
       );
     }
 
-    const body = (await res.json().catch(() => null)) as { success?: boolean; records?: RoboRupeeRecord[] } | null;
-    if (!body || body.success === false || !Array.isArray(body.records)) {
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object' || (body as { success?: boolean }).success === false) {
       throw new Error('Your portfolio is unavailable right now. Please try again in a moment.');
     }
-    return aggregateHoldings(body.records);
+    return body;
   }
+}
+
+/**
+ * Keeps the net-worth payload small and model-friendly: the summary, the per-asset-type breakdown
+ * and items, the mutual-fund consolidated block, a short returns summary (dropping the zero-filled
+ * month-by-month array) and a capped history. Anything not recognised is left out.
+ */
+export function trimNetworth(raw: Record<string, unknown>): Networth {
+  const out: Networth = {};
+  if (raw.summary && typeof raw.summary === 'object') out.summary = raw.summary;
+  if (Array.isArray(raw.categories)) out.categories = raw.categories;
+  if (raw.items && typeof raw.items === 'object') out.items = raw.items;
+  if (raw.mfc && typeof raw.mfc === 'object') out.mf_consolidated = raw.mfc;
+  if (raw.returns && typeof raw.returns === 'object') {
+    const r = raw.returns as Record<string, unknown>;
+    out.returns = { this_month: r.this_month ?? null, last_month: r.last_month ?? null, change_pct: r.change_pct ?? null };
+  }
+  if (Array.isArray(raw.history)) out.history = raw.history.slice(-30);
+  if (raw.today) out.as_of = raw.today;
+  return out;
 }
 
 /** Folios of the same scheme (same ISIN) are merged into one holding; units and values add up. */
 export function aggregateHoldings(records: RoboRupeeRecord[]): Holding[] {
   const byScheme = new Map<string, Holding & { current_value: number; units: number }>();
   for (const r of records) {
+    if (!r || typeof r !== 'object') continue; // a null / non-object row must not sink the whole portfolio
     const isin = cleanIsin(r.isin);
     const name = r.scheme ? String(r.scheme).trim() : undefined;
     const key = isin || name;
